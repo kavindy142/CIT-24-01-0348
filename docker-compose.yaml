@@ -1,0 +1,26 @@
+version: '3.8'
+
+services:
+  web:
+    build: .
+    ports:
+      - "5000:5000"
+    networks:
+      - web-net
+    restart: unless-stopped
+    depends_on:
+      - redis-db
+
+  redis-db:
+    image: redis:alpine
+    volumes:
+      - redis-data:/data
+    networks:
+      - web-net
+    restart: unless-stopped
+
+networks:
+  web-net:
+
+volumes:
+  redis-data:
