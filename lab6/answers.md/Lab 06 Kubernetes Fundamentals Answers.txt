@@ -1,0 +1,109 @@
+# Lab 06: Kubernetes Fundamentals with Minikube - Answers & Checkpoint Responses
+
+---
+
+## Part 1: Explore the Cluster Architecture
+
+### Task 1.2: Cluster Components Table
+
+| Observed Pod Name Pattern | Control Plane / Worker Component | Role / Function |
+| :--- | :--- | :--- |
+| `kube-apiserver-minikube` | Control Plane | Exposes the Kubernetes API Server; processes incoming `kubectl` commands and REST API requests[cite: 1]. |
+| `etcd-minikube` | Control Plane | Consistent, highly available key-value store that maintains all cluster data, configuration, and state[cite: 1]. |
+| `kube-scheduler-minikube` | Control Plane | Evaluates resource requirements and assigns newly created pods to worker nodes[cite: 1]. |
+| `kube-controller-manager-minikube` | Control Plane | Runs controller processes (e.g., node controller, replica set controller) to monitor and enforce the cluster's desired state[cite: 1]. |
+| `kube-proxy-zwtx` | Worker Node | Maintains network rules on nodes to allow network communication to pods from inside/outside the cluster[cite: 1]. |
+| `coredns-7d764666f9-7c2rd` | Cluster Service | Provides internal DNS service discovery for pods and services within the cluster. |
+| `storage-provisioner` | Cluster Service | Manages dynamic volume provisioning for local storage in Minikube. |
+
+> **Missing Components Explanation:**
+> The **`kubelet`** agent and the **container runtime** (e.g., Docker / containerd) do not appear as pods in `kubectl get pods -n kube-system`[cite: 1]. They run directly on the host system as background services/daemons because they are responsible for bootstrapping node operations, managing container lifecycles, and communicating with the control plane[cite: 1].
+
+### Checkpoint Q1
+**Question:** In your own words, explain the difference between the control plane and a worker node[cite: 1].
+
+**Answer:**
+The **Control Plane** is the decision-making brain of the cluster, responsible for cluster-wide operations such as scheduling workloads, maintaining desired state, storing cluster configuration, and processing API requests[cite: 1]. A **Worker Node** is the execution engine that hosts and runs the actual containerized applications (pods) assigned to it by the control plane[cite: 1].
+
+---
+
+## Part 2: Your First Pod
+
+### Checkpoint Q2
+**Question:** Delete the pod (`kubectl delete pod frontend`), then recreate it from the same manifest and check its IP with `kubectl get pods -o wide`. Has the IP changed? Explain why, using the lecture's description of Pods as "ephemeral."[cite: 1]
+
+**Answer:**
+Yes, the IP address changes[cite: 1]. Pods in Kubernetes are **ephemeral** (temporary and disposable)[cite: 1]. When a pod is destroyed and recreated, Kubernetes provisions a completely new instance with a fresh IP address allocated from the cluster pod network rather than preserving or reassigning the old IP[cite: 1].
+
+---
+
+## Part 3: From Pod to Deployment: Self-Healing in Action
+
+### Checkpoint Q3
+**Question:** Using the lecture's control-loop model (`Desired State -> Gap Detected -> Reconcile`), describe, step by step, exactly what Kubernetes did when you deleted the pod[cite: 1].
+
+**Answer:**
+1. **Desired State:** The Deployment and underlying ReplicaSet controllers are configured to maintain exactly 3 running replicas of the `frontend` pod[cite: 1].
+2. **Gap Detected:** When a pod was manually deleted, the ReplicaSet controller received an event notification showing that the actual state had dropped to 2 running replicas (creating a gap between actual and desired states)[cite: 1].
+3. **Reconcile:** To close the gap, the ReplicaSet controller immediately instructed the API Server to schedule and spin up a brand-new replacement pod, restoring the actual running state back to the desired 3 replicas[cite: 1].
+
+---
+
+## Part 4: Scaling the Deployment
+
+### Checkpoint Q4
+**Question:** The lecture's "Applications Are Multiple Containers" slide states that each service can scale independently. Once you deploy the database tier in Part 7, why will you be able to scale the frontend without touching it[cite: 1]?
+
+**Answer:**
+The frontend tier is completely **stateless** and separated from backend tiers through Kubernetes Service abstractions[cite: 1]. Because frontend pods hold no session state or local data, Kubernetes can scale frontend pods up or down independently to match traffic demands without needing to restart, modify, or scale the underlying stateful database tier[cite: 1].
+
+---
+
+## Part 5: Exposing the Deployment with a Service
+
+### Checkpoint Q5
+**Question:** What is the difference between accessing a Pod directly via port-forward (Part 2) and accessing it through a Service (Part 5)? Why do Services matter, given that Pods are ephemeral and get new IPs when replaced[cite: 1]?
+
+**Answer:**
+`kubectl port-forward` creates a temporary, single-pod debugging tunnel directly from a developer's local machine to a specific pod IP[cite: 1]. A **Service** is a permanent cluster resource that acts as a stable load balancer with a static ClusterIP or NodePort and DNS name[cite: 1]. Because pods are ephemeral and frequently change IP addresses when recreated, Services track pod IPs dynamically using label selectors (`app: frontend`), ensuring external and internal clients can reliably reach healthy pods without relying on changing pod IPs[cite: 1].
+
+---
+
+## Part 6: Rolling Updates and Rollbacks
+
+### Checkpoint Q6
+**Question:** Referring to the lecture's list of things "Docker Compose Cannot" do, explain why this same update-and-rollback would be much harder to do safely with Docker Compose alone[cite: 1].
+
+**Answer:**
+Docker Compose updates services in-place by stopping and recreating containers, which causes application downtime. Kubernetes performs **zero-downtime rolling updates** by incrementally starting new pods and testing their health before terminating old ones[cite: 1]. Additionally, Kubernetes natively records revision histories, allowing instant single-command rollbacks (`kubectl rollout undo`) if an issue is detected, whereas Docker Compose lacks built-in rolling updates and versioned automated rollbacks[cite: 1].
+
+---
+
+## Part 7: Deploying the Full Multi-Container Application
+
+### Checkpoint Q7
+**Question:** Explain why the frontend and API tiers use a Deployment while the database tier uses a StatefulSet. Refer to the lecture's Stateless vs Stateful comparison (pod naming, storage, ordering)[cite: 1].
+
+**Answer:**
+* **Deployments** are designed for **stateless** workloads (Frontend, API, Cache) where pods are completely interchangeable, share no persistent identity, use random pod names (e.g., `api-75d4b58b5b-abcde`), and can be created or destroyed in any arbitrary order[cite: 1].
+* **StatefulSets** are designed for **stateful** workloads (Database) requiring sticky, stable network identities (e.g., `postgres-0`), ordered startup and teardown sequences, and dedicated persistent volumes (PVC) that stay attached to the same pod identity across restarts[cite: 1].
+
+---
+
+## Part 8: Verifying Persistence
+
+### Checkpoint Q8
+**Question:** Would this data have survived if postgres had instead been deployed as a plain Deployment without a PersistentVolumeClaim? Explain your reasoning[cite: 1].
+
+**Answer:**
+No, the data would **not** have survived[cite: 1]. Without a Persistent Volume Claim (PVC), database files are saved inside the container's ephemeral write layer[cite: 1]. When a pod in a plain Deployment is deleted, its underlying container and container filesystem are completely erased[cite: 1]. A PVC decouples persistent storage lifecycle from the pod lifecycle so data remains safe on persistent disk storage even when pod instances die or get recreated[cite: 1].
+
+---
+
+## Part 9: Observability and Troubleshooting
+
+### Checkpoint Q9
+**Question:** What status did the broken pod show? Compare it against the lecture's Pod Status table (Running/Pending/CrashLoopBackOff/OOMKilled) - does it match one of these exactly, or is it a related status not explicitly listed? Explain what it means[cite: 1].
+
+**Answer:**
+The broken pod showed the status **`ErrImagePull`**, which transitioned into **`ImagePullBackOff`**[cite: 1]. This is a specific image retrieval failure related to `Pending`[cite: 1]. It means the Kubernetes scheduler assigned the pod to a node, but the container runtime on that node failed to pull the requested image from Docker Hub (because the image tag `nginx:definitely-not-a-real-tag` does not exist)[cite: 1]. `ImagePullBackOff` means Kubernetes is exponentially backing off before trying to pull the non-existent image again[cite: 1].
